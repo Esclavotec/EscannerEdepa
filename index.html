@@ -24,16 +24,16 @@ input:focus{outline:2px solid var(--az);border-color:var(--az)}
 .busy #busy{display:block}
 .sp{width:34px;height:34px;margin:0 auto 8px;border:4px solid #cfe0ee;border-top-color:var(--az);border-radius:50%;animation:g .8s linear infinite}
 @keyframes g{to{transform:rotate(360deg)}}
-#qr{display:flex;justify-content:center;margin:10px 0}
+#qr{display:flex;justify-content:center;margin:10px 0}.mini{padding:6px;margin-top:4px;font-size:13px}
 footer{text-align:center;color:var(--gr);font-size:12px;padding:14px}
-.emb{background:#fff}.emb header,.emb h1,.emb .sub{display:none}.emb main{padding:8px}.emb .card{border:0;box-shadow:none;padding:4px}.emb footer{padding:2px}
+.emb{background:#fff}.emb header,.emb h1,.emb .sub{display:none}.emb main{padding:8px}.emb .card{border:0;box-shadow:none;padding:4px}.emb footer{padding:2px;font-size:11px}.emb #qr{margin:4px 0}.emb #s{margin-bottom:6px}
 </style>
 <header>EsclavoTEC<small>Escáner de documentos</small></header>
 <main>
 <h1>Escáner de documentos</h1><p class=sub>Lee la cédula o el pasaporte con la cámara y envíalo a la computadora.</p>
 <div class=card>
 <p id=s>Iniciando…</p>
-<div id=puesto hidden><p style="text-align:center;margin:0;font-size:14px">Escanea este QR con el celular</p><div id=qr></div></div>
+<div id=puesto hidden><p style="text-align:center;margin:0;font-size:14px">Escanea este QR con el celular</p><div id=qr></div><button class="btn sec mini" id=otro>↻ Generar otro QR</button></div>
 <div id=cel hidden>
 <label class="btn pri" for=f>📷 Escanear documento</label><input type=file accept="image/*" capture=environment id=f>
 <div id=busy><div class=sp></div><span id=bt>Leyendo…</span></div>
@@ -45,27 +45,31 @@ footer{text-align:center;color:var(--gr);font-size:12px;padding:14px}
 <button class="btn sec" id=man>✍️ Escribir directo (sin foto)</button>
 <button class="btn pri" id=env>Enviar a la computadora</button></div>
 </div></main>
-<footer>EsclavoTEC · Escáner AEMATEC · v3</footer>
+<footer>EsclavoTEC · Escáner AEMATEC · v4</footer>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/peerjs/1.5.4/peerjs.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"></script>
-<script src="parse.js?v=3"></script>
+<script src="parse.js?v=4"></script>
 <script>
 const $=i=>document.getElementById(i),p=new URLSearchParams(location.search).get('p'),F=['identificacion','nombre','ap1','ap2','correo'];
 const st=(t,c='')=>{$('s').textContent=t;$('s').className=c};
 const ICE={iceServers:[{urls:'stun:stun.l.google.com:19302'},{urls:'stun:stun1.l.google.com:19302'},{urls:'stun:global.stun.twilio.com:3478'}]};
 if(parent!==window)document.body.classList.add('emb');
 if(!p){ // MODO PUESTO (dentro de la web del TEC): muestra el QR y recibe los datos
- let id;try{id=localStorage.aematec}catch(e){}
- if(!id){id=[...crypto.getRandomValues(new Uint8Array(6))].map(b=>'abcdefghjkmnpqrstuvwxyz23456789'[b%31]).join('');try{localStorage.aematec=id}catch(e){}}
- $('puesto').hidden=false;st('Registrando…','warn');
- new QRCode($('qr'),{text:location.origin+location.pathname+'?p='+id+'&v=3',width:180,height:180,correctLevel:QRCode.CorrectLevel.M});
- const abrir=()=>{const peer=new Peer('aematec-'+id,{config:ICE});
-  peer.on('open',()=>st('Listo · código '+id,'ok'));
-  peer.on('disconnected',()=>peer.reconnect());
-  peer.on('connection',c=>{st('Celular conectado ✔','ok');c.on('data',d=>parent.postMessage({tag:'REGISTRO_CEDULA',data:d},'https://aplics.tec.ac.cr'));c.on('close',()=>st('Celular desconectado','warn'))});
-  peer.on('error',e=>{const u=e.type==='unavailable-id';st(u?'Código ocupado, reintentando…':'Error: '+e.type,u?'warn':'err');if(u){peer.destroy();setTimeout(abrir,2000)}})};
- abrir();
+ const nuevo=()=>[...crypto.getRandomValues(new Uint8Array(6))].map(b=>'abcdefghjkmnpqrstuvwxyz23456789'[b%31]).join('');
+ let id,peer,intentos=0;try{id=localStorage.aematec}catch(e){}
+ if(!id){id=nuevo();try{localStorage.aematec=id}catch(e){}}
+ const W=parent!==window?170:180;$('puesto').hidden=false;
+ const dibujar=()=>{$('qr').innerHTML='';new QRCode($('qr'),{text:location.origin+location.pathname+'?p='+id+'&v=4',width:W,height:W,correctLevel:QRCode.CorrectLevel.M})};
+ const abrir=()=>{if(peer)peer.destroy();st('Registrando…','warn');const pr=peer=new Peer('aematec-'+id,{config:ICE});
+  pr.on('open',()=>{intentos=0;st('Listo · código '+id,'ok')});
+  pr.on('disconnected',()=>{if(!pr.destroyed)pr.reconnect()});
+  pr.on('connection',c=>{st('Celular conectado ✔','ok');c.on('data',d=>parent.postMessage({tag:'REGISTRO_CEDULA',data:d},'https://aplics.tec.ac.cr'));c.on('close',()=>st('Celular desconectado','warn'))});
+  pr.on('error',e=>{if(pr!==peer)return;const u=e.type==='unavailable-id';
+   if(u&&++intentos<4){st('Código ocupado, reintentando…','warn');setTimeout(()=>{if(pr===peer)abrir()},2000)}
+   else st(u?'Código ocupado: toca "Generar otro QR"':'Error: '+e.type,u?'warn':'err')})};
+ $('otro').onclick=()=>{id=nuevo();try{localStorage.aematec=id}catch(e){}intentos=0;dibujar();abrir()};
+ dibujar();abrir();
 }else{ // MODO CELULAR: foto -> OCR local -> revisión -> envío directo
  $('cel').hidden=false;const T='aematec-'+p;let conn,n=0,last='',fallo=()=>{};const peer=new Peer({config:ICE});st('Conectando al servicio…','warn');
  const unir=()=>{
