@@ -36,7 +36,7 @@ footer{text-align:center;color:var(--gr);font-size:12px;padding:14px}
 <div id=puesto hidden><p style="text-align:center;margin:0;font-size:14px">Escanea este QR con el celular</p><div id=qr></div></div>
 <div id=cel hidden>
 <label class="btn pri" for=f>📷 Escanear documento</label><input type=file accept="image/*" capture=environment id=f>
-<div id=busy><div class=sp></div>Leyendo el documento…</div>
+<div id=busy><div class=sp></div><span id=bt>Leyendo…</span></div>
 <label class=l>Identificación</label><input id=identificacion placeholder="Ej. 102340567">
 <label class=l>Nombre</label><input id=nombre placeholder="Nombre">
 <label class=l>Primer apellido</label><input id=ap1 placeholder="Primer apellido">
@@ -45,11 +45,11 @@ footer{text-align:center;color:var(--gr);font-size:12px;padding:14px}
 <button class="btn sec" id=man>✍️ Escribir directo (sin foto)</button>
 <button class="btn pri" id=env>Enviar a la computadora</button></div>
 </div></main>
-<footer>EsclavoTEC · Escáner AEMATEC</footer>
+<footer>EsclavoTEC · Escáner AEMATEC · v3</footer>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/peerjs/1.5.4/peerjs.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"></script>
-<script src="parse.js"></script>
+<script src="parse.js?v=3"></script>
 <script>
 const $=i=>document.getElementById(i),p=new URLSearchParams(location.search).get('p'),F=['identificacion','nombre','ap1','ap2','correo'];
 const st=(t,c='')=>{$('s').textContent=t;$('s').className=c};
@@ -59,7 +59,7 @@ if(!p){ // MODO PUESTO (dentro de la web del TEC): muestra el QR y recibe los da
  let id;try{id=localStorage.aematec}catch(e){}
  if(!id){id=[...crypto.getRandomValues(new Uint8Array(6))].map(b=>'abcdefghjkmnpqrstuvwxyz23456789'[b%31]).join('');try{localStorage.aematec=id}catch(e){}}
  $('puesto').hidden=false;st('Registrando…','warn');
- new QRCode($('qr'),{text:location.origin+location.pathname+'?p='+id,width:180,height:180,correctLevel:QRCode.CorrectLevel.M});
+ new QRCode($('qr'),{text:location.origin+location.pathname+'?p='+id+'&v=3',width:180,height:180,correctLevel:QRCode.CorrectLevel.M});
  const abrir=()=>{const peer=new Peer('aematec-'+id,{config:ICE});
   peer.on('open',()=>st('Listo · código '+id,'ok'));
   peer.on('disconnected',()=>peer.reconnect());
@@ -79,14 +79,18 @@ if(!p){ // MODO PUESTO (dentro de la web del TEC): muestra el QR y recibe los da
  peer.on('open',unir);peer.on('disconnected',()=>peer.reconnect());
  peer.on('error',e=>{if(!peer.open)return st('No se pudo contactar el servicio de enlace ('+e.type+')','err');if(!conn||!conn.open)fallo(e.type)});
  $('s').onclick=()=>{if(n>=8){n=0;unir()}};
- // Foto: se reduce y se pasa a grises/contraste antes del OCR
+ // Foto: se reduce y se pasa a grises/contraste antes del OCR. El lector (idioma español) se prepara desde que abre la página.
  const prep=f=>new Promise(r=>{const i=new Image();i.onload=()=>{const s=Math.min(1,1600/Math.max(i.width,i.height)),c=document.createElement('canvas');c.width=i.width*s;c.height=i.height*s;const x=c.getContext('2d');x.filter='grayscale(1) contrast(1.4)';x.drawImage(i,0,0,c.width,c.height);r(c)};i.src=URL.createObjectURL(f)});
+ const TXT={'loading tesseract core':'Preparando lector','initializing api':'Preparando lector','loading language traineddata':'Descargando idioma','initializing tesseract':'Preparando lector','recognizing text':'Leyendo documento'};
+ const lg=m=>{$('bt').textContent=(TXT[m.status]||'Procesando')+(m.progress?' '+Math.round(m.progress*100)+' %':'…')};
+ let wk;const lector=()=>wk||(wk=Tesseract.createWorker('spa',1,{langPath:'https://cdn.jsdelivr.net/npm/@tesseract.js-data/spa/4.0.0_best_int',logger:lg}).catch(()=>Tesseract.createWorker('spa',1,{logger:lg})).catch(e=>{wk=null;throw e}));
+ lector().catch(()=>{});
  $('f').onchange=async e=>{const f=e.target.files[0];if(!f)return;document.body.classList.add('busy');
-  try{const {data}=await Tesseract.recognize(await prep(f),'spa'),r=parseGafete(data.lines.map(l=>({t:l.text,c:l.confidence,y:l.bbox.y0})));
+  try{const {data}=await (await lector()).recognize(await prep(f)),r=parseGafete(data.lines.map(l=>({t:l.text,c:l.confidence,y:l.bbox.y0})));
    $('identificacion').value=r.id;$('nombre').value=r.nombre;$('ap1').value=r.ap1;$('ap2').value=r.ap2;
    st(r.avisos.length?r.avisos.join(' '):'Revisa los datos y envía.',r.avisos.length?'warn':'')}
-  catch(x){st('No se pudo leer la foto','err')}
-  document.body.classList.remove('busy')};
+  catch(x){st('No se pudo leer la foto: '+((x&&x.message)||x),'err')}
+  document.body.classList.remove('busy');e.target.value=''};
  $('man').onclick=()=>{F.forEach(k=>$(k).value='');st('Escribe los datos y envía.');$('nombre').focus()};
  $('env').onclick=()=>{if(!conn||!conn.open)return st('Sin conexión con la compu','err');
   const d={};F.forEach(k=>d[k]=$(k).value.trim());conn.send(d);F.forEach(k=>$(k).value='');$('f').value='';
