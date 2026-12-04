@@ -1,0 +1,38 @@
+<!doctype html><html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Escáner AEMATEC</title>
+<style>body{font:16px system-ui;max-width:480px;margin:auto;padding:16px}input,button{font:inherit;padding:10px;width:100%;box-sizing:border-box;margin:4px 0}button{background:#004a7c;color:#fff;border:0;border-radius:8px}.c{display:inline-block;margin:3px;padding:6px 10px;border:1px solid #999;border-radius:16px}#qr{display:flex;justify-content:center;margin:16px}#s{color:#555}</style>
+<h2>Escáner de documentos</h2><p id=s></p>
+<div id=puesto hidden><p>Escanea este QR con el celular.</p><div id=qr></div></div>
+<div id=cel hidden><input type=file accept="image/*" capture=environment id=f><p>Toca un texto leído y luego un campo para ponerlo ahí:</p><div id=ch></div>
+<input id=identificacion placeholder=Identificación><input id=nombre placeholder=Nombre><input id=ap1 placeholder="Primer apellido"><input id=ap2 placeholder="Segundo apellido"><input id=correo placeholder=Correo>
+<button id=env>Enviar a la computadora</button></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/peerjs/1.5.4/peerjs.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"></script>
+<script src="parse.js"></script>
+<script>
+const $=i=>document.getElementById(i),p=new URLSearchParams(location.search).get('p'),F=['identificacion','nombre','ap1','ap2','correo'];
+if(!p){ // MODO PUESTO (dentro de la web del TEC): muestra el QR y recibe los datos
+ let id;try{id=localStorage.aematec}catch(e){}
+ if(!id){id=[...crypto.getRandomValues(new Uint8Array(6))].map(b=>'abcdefghjkmnpqrstuvwxyz23456789'[b%31]).join('');try{localStorage.aematec=id}catch(e){}}
+ $('puesto').hidden=false; if(parent!==window)document.querySelector('h2').hidden=true;
+ new QRCode($('qr'),location.origin+location.pathname+'?p='+id);
+ const abrir=()=>{const peer=new Peer('aematec-'+id);
+  peer.on('connection',c=>{$('s').textContent='Celular conectado ✔';c.on('data',d=>parent.postMessage({tag:'REGISTRO_CEDULA',data:d},'https://aplics.tec.ac.cr'));c.on('close',()=>$('s').textContent='Celular desconectado')});
+  peer.on('error',e=>{$('s').textContent='Error: '+e.type;if(e.type==='unavailable-id')setTimeout(abrir,2000)})};
+ abrir();
+}else{ // MODO CELULAR: foto -> OCR local -> revisión -> envío directo
+ $('cel').hidden=false; let conn,sel='identificacion'; const peer=new Peer();
+ const unir=()=>{conn=peer.connect('aematec-'+p);conn.on('open',()=>$('s').textContent='Conectado a la compu ✔');conn.on('close',()=>{$('s').textContent='Reconectando…';setTimeout(unir,2000)})};
+ peer.on('open',unir);
+ peer.on('error',e=>{$('s').textContent='Reconectando…';if(e.type==='peer-unavailable')setTimeout(unir,2000)});
+ F.forEach(k=>$(k).onfocus=()=>sel=k);
+ $('f').onchange=async e=>{ if(!e.target.files[0])return; $('s').textContent='Leyendo documento…';
+  const {data}=await Tesseract.recognize(e.target.files[0],'spa+eng'), r=parseCedula(data.text);
+  $('identificacion').value=r.id;$('nombre').value=r.nombre;$('ap1').value=r.ap1;$('ap2').value=r.ap2;$('correo').value=r.correo;
+  $('ch').innerHTML='';r.lines.forEach(l=>{const s=document.createElement('span');s.className='c';s.textContent=l;s.onclick=()=>$(sel).value=l;$('ch').append(s)});
+  $('s').textContent='Revisa y corrige los datos antes de enviar.';};
+ $('env').onclick=()=>{ if(!conn||!conn.open)return $('s').textContent='Sin conexión con la compu';
+  const d={};F.forEach(k=>d[k]=$(k).value.trim());conn.send(d);F.forEach(k=>$(k).value='');$('ch').innerHTML='';$('f').value='';$('s').textContent='Enviado ✔';};
+}
+</script></html>
