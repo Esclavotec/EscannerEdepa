@@ -14,7 +14,7 @@ label.l{display:block;font-weight:600;font-size:14px;margin:10px 0 4px}
 input{width:100%;font:inherit;padding:13px 14px;border:1px solid var(--bd);border-radius:10px;background:#fff}
 input:focus{outline:2px solid var(--az);border-color:var(--az)}
 .btn{display:block;width:100%;text-align:center;font:inherit;font-weight:600;padding:14px;border-radius:10px;border:1px solid var(--az);cursor:pointer;margin-top:12px}
-.pri{background:var(--az);color:#fff}
+.pri{background:var(--az);color:#fff}.sec{background:#fff;color:var(--az)}
 #f{display:none}
 #s{margin:0 0 12px;padding:8px 12px;border-radius:999px;font-size:14px;text-align:center;background:#eef2f6;color:var(--gr)}
 #s.ok{background:#e3f6ea;color:#17703a}#s.warn{background:#fff4d6;color:#8a6100}#s.err{background:#fde7e7;color:#a12626}
@@ -37,12 +37,12 @@ footer{text-align:center;color:var(--gr);font-size:12px;padding:14px}
 <div id=cel hidden>
 <label class="btn pri" for=f>📷 Escanear documento</label><input type=file accept="image/*" capture=environment id=f>
 <div id=busy><div class=sp></div>Leyendo el documento…</div>
-<p class=hint>Toca un texto leído y luego un campo para ponerlo ahí:</p><div id=ch></div>
 <label class=l>Identificación</label><input id=identificacion placeholder="Ej. 102340567">
 <label class=l>Nombre</label><input id=nombre placeholder="Nombre">
 <label class=l>Primer apellido</label><input id=ap1 placeholder="Primer apellido">
 <label class=l>Segundo apellido</label><input id=ap2 placeholder="Segundo apellido">
 <label class=l>Correo electrónico</label><input id=correo placeholder="correo@ejemplo.com">
+<button class="btn sec" id=man>✍️ Escribir directo (sin foto)</button>
 <button class="btn pri" id=env>Enviar a la computadora</button></div>
 </div></main>
 <footer>EsclavoTEC · Escáner AEMATEC</footer>
@@ -53,31 +53,43 @@ footer{text-align:center;color:var(--gr);font-size:12px;padding:14px}
 <script>
 const $=i=>document.getElementById(i),p=new URLSearchParams(location.search).get('p'),F=['identificacion','nombre','ap1','ap2','correo'];
 const st=(t,c='')=>{$('s').textContent=t;$('s').className=c};
+const ICE={iceServers:[{urls:'stun:stun.l.google.com:19302'},{urls:'stun:stun1.l.google.com:19302'},{urls:'stun:global.stun.twilio.com:3478'}]};
 if(parent!==window)document.body.classList.add('emb');
 if(!p){ // MODO PUESTO (dentro de la web del TEC): muestra el QR y recibe los datos
  let id;try{id=localStorage.aematec}catch(e){}
  if(!id){id=[...crypto.getRandomValues(new Uint8Array(6))].map(b=>'abcdefghjkmnpqrstuvwxyz23456789'[b%31]).join('');try{localStorage.aematec=id}catch(e){}}
- $('puesto').hidden=false;st('Esperando al celular…');
+ $('puesto').hidden=false;st('Registrando…','warn');
  new QRCode($('qr'),{text:location.origin+location.pathname+'?p='+id,width:180,height:180,correctLevel:QRCode.CorrectLevel.M});
- const abrir=()=>{const peer=new Peer('aematec-'+id);
+ const abrir=()=>{const peer=new Peer('aematec-'+id,{config:ICE});
+  peer.on('open',()=>st('Listo · código '+id,'ok'));
+  peer.on('disconnected',()=>peer.reconnect());
   peer.on('connection',c=>{st('Celular conectado ✔','ok');c.on('data',d=>parent.postMessage({tag:'REGISTRO_CEDULA',data:d},'https://aplics.tec.ac.cr'));c.on('close',()=>st('Celular desconectado','warn'))});
-  peer.on('error',e=>{const u=e.type==='unavailable-id';st(u?'Reconectando…':'Error: '+e.type,u?'warn':'err');if(u)setTimeout(abrir,2000)})};
+  peer.on('error',e=>{const u=e.type==='unavailable-id';st(u?'Código ocupado, reintentando…':'Error: '+e.type,u?'warn':'err');if(u){peer.destroy();setTimeout(abrir,2000)}})};
  abrir();
 }else{ // MODO CELULAR: foto -> OCR local -> revisión -> envío directo
- $('cel').hidden=false;let conn,sel='identificacion';const peer=new Peer();st('Conectando…','warn');
- const unir=()=>{conn=peer.connect('aematec-'+p);conn.on('open',()=>st('Conectado a la compu ✔','ok'));conn.on('close',()=>{st('Reconectando…','warn');setTimeout(unir,2000)})};
- peer.on('open',unir);
- peer.on('error',e=>{st('Reconectando…','warn');if(e.type==='peer-unavailable')setTimeout(unir,2000)});
- F.forEach(k=>$(k).onfocus=()=>sel=k);
- $('f').onchange=async e=>{if(!e.target.files[0])return;document.body.classList.add('busy');
-  try{const {data}=await Tesseract.recognize(e.target.files[0],'spa+eng'),r=parseCedula(data.text);
-   $('identificacion').value=r.id;$('nombre').value=r.nombre;$('ap1').value=r.ap1;$('ap2').value=r.ap2;$('correo').value=r.correo;
-   $('ch').innerHTML='';r.lines.forEach(l=>{const x=document.createElement('span');x.className='c';x.textContent=l;x.onclick=()=>$(sel).value=l;$('ch').append(x)});
-   st('Revisa y corrige los datos antes de enviar.')}
-  catch(x){st('No se pudo leer el documento','err')}
+ $('cel').hidden=false;const T='aematec-'+p;let conn,n=0,last='',fallo=()=>{};const peer=new Peer({config:ICE});st('Conectando al servicio…','warn');
+ const unir=()=>{
+  if(n>=8)return st('No se pudo conectar ('+last+'). Toca aquí para reintentar.','err');
+  n++;st('Conectando… intento '+n+(last?' ('+last+')':''),'warn');
+  const c=conn=peer.connect(T,{reliable:true});let fin=false,t;
+  const fail=w=>{if(fin)return;fin=true;clearTimeout(t);last=w;setTimeout(unir,Math.min(1500*n,6000))};
+  fallo=fail;t=setTimeout(()=>{if(!c.open){c.close();fail('sin respuesta')}},8000);
+  c.on('open',()=>{clearTimeout(t);n=0;last='';st('Conectado a la compu ✔','ok')});
+  c.on('close',()=>fail('desconectado'));c.on('error',e=>fail(e.type))};
+ peer.on('open',unir);peer.on('disconnected',()=>peer.reconnect());
+ peer.on('error',e=>{if(!peer.open)return st('No se pudo contactar el servicio de enlace ('+e.type+')','err');if(!conn||!conn.open)fallo(e.type)});
+ $('s').onclick=()=>{if(n>=8){n=0;unir()}};
+ // Foto: se reduce y se pasa a grises/contraste antes del OCR
+ const prep=f=>new Promise(r=>{const i=new Image();i.onload=()=>{const s=Math.min(1,1600/Math.max(i.width,i.height)),c=document.createElement('canvas');c.width=i.width*s;c.height=i.height*s;const x=c.getContext('2d');x.filter='grayscale(1) contrast(1.4)';x.drawImage(i,0,0,c.width,c.height);r(c)};i.src=URL.createObjectURL(f)});
+ $('f').onchange=async e=>{const f=e.target.files[0];if(!f)return;document.body.classList.add('busy');
+  try{const {data}=await Tesseract.recognize(await prep(f),'spa'),r=parseGafete(data.lines.map(l=>({t:l.text,c:l.confidence,y:l.bbox.y0})));
+   $('identificacion').value=r.id;$('nombre').value=r.nombre;$('ap1').value=r.ap1;$('ap2').value=r.ap2;
+   st(r.avisos.length?r.avisos.join(' '):'Revisa los datos y envía.',r.avisos.length?'warn':'')}
+  catch(x){st('No se pudo leer la foto','err')}
   document.body.classList.remove('busy')};
+ $('man').onclick=()=>{F.forEach(k=>$(k).value='');st('Escribe los datos y envía.');$('nombre').focus()};
  $('env').onclick=()=>{if(!conn||!conn.open)return st('Sin conexión con la compu','err');
-  const d={};F.forEach(k=>d[k]=$(k).value.trim());conn.send(d);F.forEach(k=>$(k).value='');$('ch').innerHTML='';$('f').value='';
+  const d={};F.forEach(k=>d[k]=$(k).value.trim());conn.send(d);F.forEach(k=>$(k).value='');$('f').value='';
   st('Enviado ✔','ok');navigator.vibrate&&navigator.vibrate(60)};
 }
 </script></html>
