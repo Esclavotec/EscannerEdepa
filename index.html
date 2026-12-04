@@ -1,38 +1,83 @@
 <!doctype html><html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Escáner AEMATEC</title>
-<style>body{font:16px system-ui;max-width:480px;margin:auto;padding:16px}input,button{font:inherit;padding:10px;width:100%;box-sizing:border-box;margin:4px 0}button{background:#004a7c;color:#fff;border:0;border-radius:8px}.c{display:inline-block;margin:3px;padding:6px 10px;border:1px solid #999;border-radius:16px}#qr{display:flex;justify-content:center;margin:16px}#s{color:#555}</style>
-<h2>Escáner de documentos</h2><p id=s></p>
-<div id=puesto hidden><p>Escanea este QR con el celular.</p><div id=qr></div></div>
-<div id=cel hidden><input type=file accept="image/*" capture=environment id=f><p>Toca un texto leído y luego un campo para ponerlo ahí:</p><div id=ch></div>
-<input id=identificacion placeholder=Identificación><input id=nombre placeholder=Nombre><input id=ap1 placeholder="Primer apellido"><input id=ap2 placeholder="Segundo apellido"><input id=correo placeholder=Correo>
-<button id=env>Enviar a la computadora</button></div>
+<title>EsclavoTEC · Escáner</title>
+<style>
+:root{--az:#004a7c;--tx:#1b2a3a;--gr:#6b7a8c;--bd:#dfe5ec}
+*{box-sizing:border-box}
+body{margin:0;font:16px/1.4 system-ui,"Segoe UI",sans-serif;color:var(--tx);background:#f4f7fa}
+header{background:var(--az);color:#fff;padding:14px 20px;font-weight:700;font-size:20px;letter-spacing:.3px}
+header small{font-weight:400;opacity:.8;margin-left:8px;font-size:13px}
+main{max-width:520px;margin:0 auto;padding:20px 16px}
+h1{text-align:center;font-size:24px;margin:8px 0 4px;color:var(--az)}
+.sub{text-align:center;color:var(--gr);margin:0 0 16px;font-size:14px}
+.card{background:#fff;border:1px solid var(--bd);border-radius:16px;padding:18px;box-shadow:0 4px 18px rgba(0,40,80,.08)}
+label.l{display:block;font-weight:600;font-size:14px;margin:10px 0 4px}
+input{width:100%;font:inherit;padding:13px 14px;border:1px solid var(--bd);border-radius:10px;background:#fff}
+input:focus{outline:2px solid var(--az);border-color:var(--az)}
+.btn{display:block;width:100%;text-align:center;font:inherit;font-weight:600;padding:14px;border-radius:10px;border:1px solid var(--az);cursor:pointer;margin-top:12px}
+.pri{background:var(--az);color:#fff}
+#f{display:none}
+#s{margin:0 0 12px;padding:8px 12px;border-radius:999px;font-size:14px;text-align:center;background:#eef2f6;color:var(--gr)}
+#s.ok{background:#e3f6ea;color:#17703a}#s.warn{background:#fff4d6;color:#8a6100}#s.err{background:#fde7e7;color:#a12626}
+.hint{color:var(--gr);font-size:13px;margin:12px 0 4px}
+.c{display:inline-block;margin:3px;padding:6px 12px;border:1px solid var(--bd);border-radius:999px;background:#f4f7fa;font-size:14px;cursor:pointer}
+#busy{display:none;text-align:center;padding:14px;color:var(--az);font-weight:600}
+.busy #busy{display:block}
+.sp{width:34px;height:34px;margin:0 auto 8px;border:4px solid #cfe0ee;border-top-color:var(--az);border-radius:50%;animation:g .8s linear infinite}
+@keyframes g{to{transform:rotate(360deg)}}
+#qr{display:flex;justify-content:center;margin:10px 0}
+footer{text-align:center;color:var(--gr);font-size:12px;padding:14px}
+.emb{background:#fff}.emb header,.emb h1,.emb .sub{display:none}.emb main{padding:8px}.emb .card{border:0;box-shadow:none;padding:4px}.emb footer{padding:2px}
+</style>
+<header>EsclavoTEC<small>Escáner de documentos</small></header>
+<main>
+<h1>Escáner de documentos</h1><p class=sub>Lee la cédula o el pasaporte con la cámara y envíalo a la computadora.</p>
+<div class=card>
+<p id=s>Iniciando…</p>
+<div id=puesto hidden><p style="text-align:center;margin:0;font-size:14px">Escanea este QR con el celular</p><div id=qr></div></div>
+<div id=cel hidden>
+<label class="btn pri" for=f>📷 Escanear documento</label><input type=file accept="image/*" capture=environment id=f>
+<div id=busy><div class=sp></div>Leyendo el documento…</div>
+<p class=hint>Toca un texto leído y luego un campo para ponerlo ahí:</p><div id=ch></div>
+<label class=l>Identificación</label><input id=identificacion placeholder="Ej. 102340567">
+<label class=l>Nombre</label><input id=nombre placeholder="Nombre">
+<label class=l>Primer apellido</label><input id=ap1 placeholder="Primer apellido">
+<label class=l>Segundo apellido</label><input id=ap2 placeholder="Segundo apellido">
+<label class=l>Correo electrónico</label><input id=correo placeholder="correo@ejemplo.com">
+<button class="btn pri" id=env>Enviar a la computadora</button></div>
+</div></main>
+<footer>EsclavoTEC · Escáner AEMATEC</footer>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/peerjs/1.5.4/peerjs.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"></script>
 <script src="parse.js"></script>
 <script>
 const $=i=>document.getElementById(i),p=new URLSearchParams(location.search).get('p'),F=['identificacion','nombre','ap1','ap2','correo'];
+const st=(t,c='')=>{$('s').textContent=t;$('s').className=c};
+if(parent!==window)document.body.classList.add('emb');
 if(!p){ // MODO PUESTO (dentro de la web del TEC): muestra el QR y recibe los datos
  let id;try{id=localStorage.aematec}catch(e){}
  if(!id){id=[...crypto.getRandomValues(new Uint8Array(6))].map(b=>'abcdefghjkmnpqrstuvwxyz23456789'[b%31]).join('');try{localStorage.aematec=id}catch(e){}}
- $('puesto').hidden=false; if(parent!==window)document.querySelector('h2').hidden=true;
- new QRCode($('qr'),location.origin+location.pathname+'?p='+id);
+ $('puesto').hidden=false;st('Esperando al celular…');
+ new QRCode($('qr'),{text:location.origin+location.pathname+'?p='+id,width:180,height:180,correctLevel:QRCode.CorrectLevel.M});
  const abrir=()=>{const peer=new Peer('aematec-'+id);
-  peer.on('connection',c=>{$('s').textContent='Celular conectado ✔';c.on('data',d=>parent.postMessage({tag:'REGISTRO_CEDULA',data:d},'https://aplics.tec.ac.cr'));c.on('close',()=>$('s').textContent='Celular desconectado')});
-  peer.on('error',e=>{$('s').textContent='Error: '+e.type;if(e.type==='unavailable-id')setTimeout(abrir,2000)})};
+  peer.on('connection',c=>{st('Celular conectado ✔','ok');c.on('data',d=>parent.postMessage({tag:'REGISTRO_CEDULA',data:d},'https://aplics.tec.ac.cr'));c.on('close',()=>st('Celular desconectado','warn'))});
+  peer.on('error',e=>{const u=e.type==='unavailable-id';st(u?'Reconectando…':'Error: '+e.type,u?'warn':'err');if(u)setTimeout(abrir,2000)})};
  abrir();
 }else{ // MODO CELULAR: foto -> OCR local -> revisión -> envío directo
- $('cel').hidden=false; let conn,sel='identificacion'; const peer=new Peer();
- const unir=()=>{conn=peer.connect('aematec-'+p);conn.on('open',()=>$('s').textContent='Conectado a la compu ✔');conn.on('close',()=>{$('s').textContent='Reconectando…';setTimeout(unir,2000)})};
+ $('cel').hidden=false;let conn,sel='identificacion';const peer=new Peer();st('Conectando…','warn');
+ const unir=()=>{conn=peer.connect('aematec-'+p);conn.on('open',()=>st('Conectado a la compu ✔','ok'));conn.on('close',()=>{st('Reconectando…','warn');setTimeout(unir,2000)})};
  peer.on('open',unir);
- peer.on('error',e=>{$('s').textContent='Reconectando…';if(e.type==='peer-unavailable')setTimeout(unir,2000)});
+ peer.on('error',e=>{st('Reconectando…','warn');if(e.type==='peer-unavailable')setTimeout(unir,2000)});
  F.forEach(k=>$(k).onfocus=()=>sel=k);
- $('f').onchange=async e=>{ if(!e.target.files[0])return; $('s').textContent='Leyendo documento…';
-  const {data}=await Tesseract.recognize(e.target.files[0],'spa+eng'), r=parseCedula(data.text);
-  $('identificacion').value=r.id;$('nombre').value=r.nombre;$('ap1').value=r.ap1;$('ap2').value=r.ap2;$('correo').value=r.correo;
-  $('ch').innerHTML='';r.lines.forEach(l=>{const s=document.createElement('span');s.className='c';s.textContent=l;s.onclick=()=>$(sel).value=l;$('ch').append(s)});
-  $('s').textContent='Revisa y corrige los datos antes de enviar.';};
- $('env').onclick=()=>{ if(!conn||!conn.open)return $('s').textContent='Sin conexión con la compu';
-  const d={};F.forEach(k=>d[k]=$(k).value.trim());conn.send(d);F.forEach(k=>$(k).value='');$('ch').innerHTML='';$('f').value='';$('s').textContent='Enviado ✔';};
+ $('f').onchange=async e=>{if(!e.target.files[0])return;document.body.classList.add('busy');
+  try{const {data}=await Tesseract.recognize(e.target.files[0],'spa+eng'),r=parseCedula(data.text);
+   $('identificacion').value=r.id;$('nombre').value=r.nombre;$('ap1').value=r.ap1;$('ap2').value=r.ap2;$('correo').value=r.correo;
+   $('ch').innerHTML='';r.lines.forEach(l=>{const x=document.createElement('span');x.className='c';x.textContent=l;x.onclick=()=>$(sel).value=l;$('ch').append(x)});
+   st('Revisa y corrige los datos antes de enviar.')}
+  catch(x){st('No se pudo leer el documento','err')}
+  document.body.classList.remove('busy')};
+ $('env').onclick=()=>{if(!conn||!conn.open)return st('Sin conexión con la compu','err');
+  const d={};F.forEach(k=>d[k]=$(k).value.trim());conn.send(d);F.forEach(k=>$(k).value='');$('ch').innerHTML='';$('f').value='';
+  st('Enviado ✔','ok');navigator.vibrate&&navigator.vibrate(60)};
 }
 </script></html>
